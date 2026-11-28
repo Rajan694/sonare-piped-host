@@ -15,7 +15,30 @@ Piped (`PIPED_API_URL`).
 - **Your Tailscale account**, the one the PC's `sonare-piped` machine uses.
 - **The `PIPED_KEY`** from `sonare-piped-backend/.env` on the PC.
 
-## Set up
+## Set up with the Sonare Host app (easiest)
+
+Install `sonare-host.apk` from the [latest release](https://github.com/Rajan694/sonare-piped-host/releases/latest)
+and open it. It walks through each step and ticks it off:
+
+1. **Termux, Termux:Boot and Termux:API.** The app downloads the pinned GitHub builds, checks
+   their SHA-256 and opens Android's installer for each. Allow Sonare Host to install apps when
+   asked, and approve Play Protect's warning.
+2. **Let Sonare Host control Termux:** tap Allow.
+3. **Install sonare-host in Termux:** *Copy command & open Termux*, then paste it in Termux
+   (long-press → Paste) and press Enter. It runs the installer below without questions, using the
+   phone name from the app.
+4. **Keep it running:** the app links each battery and auto-launch setting, and opens Termux:Boot
+   once.
+
+Then the app shows the dashboard, with a status bar and **Connect / Disconnect**:
+- sign the phone in to Tailscale with the link on the dashboard;
+- paste the Piped key into the dashboard;
+- press Connect.
+
+The app only steers Termux: sonare-hostd keeps running (and starts at boot) whether or not the
+app is open.
+
+## Set up by hand
 
 In Termux:
 
@@ -59,6 +82,13 @@ Then:
 | Stop or start the daemon | `sonare-host stop` / `sonare-host start` |
 
 A phone that was serving starts serving again after a reboot (Termux:Boot) or a daemon restart.
+
+## From the Sonare admin page
+
+The admin page's **Piped hosts** screen lists every phone with its role, health, network,
+battery and data used. It can Connect, Disconnect, Run checks, Update parts, Make active or
+standby, and Remove. The backend reaches each phone through its Funnel address; see
+[CONTROL-API.md](CONTROL-API.md).
 
 ## Moving to another phone
 
