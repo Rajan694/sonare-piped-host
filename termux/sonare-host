@@ -1,0 +1,71 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# sonare-host: start, stop and open sonare-hostd in Termux. Anything else goes to sonare-hostd
+# (status, connect, disconnect, check, update, logs, setup, url, version).
+set -uo pipefail
+
+HOME_DIR="${SONARE_HOST_HOME:-$HOME/.sonare-host}"
+PIDFILE="$HOME_DIR/run/hostd.pid"
+OUT="$HOME_DIR/logs/daemon.out"
+
+running() {
+    [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null
+}
+
+start() {
+    if running; then
+        echo "sonare-hostd is already running (pid $(cat "$PIDFILE"))."
+        return 0
+    fi
+    [ -f "$HOME_DIR/host.json" ] || { echo "Not set up yet: run the installer, or sonare-hostd setup --name NAME --key KEY"; exit 1; }
+    mkdir -p "$HOME_DIR/run" "$HOME_DIR/logs"
+    # Keep the CPU awake while hosting; without it Android pauses Termux when the screen is off.
+    command -v termux-wake-lock >/dev/null && termux-wake-lock
+    [ -f "$OUT" ] && [ "$(stat -c %s "$OUT" 2>/dev/null || echo 0)" -gt 5000000 ] && mv -f "$OUT" "$OUT.1"
+    nohup sonare-hostd run >>"$OUT" 2>&1 </dev/null &
+    echo $! >"$PIDFILE"
+    for _ in $(seq 1 30); do
+        sonare-hostd status >/dev/null 2>&1 && break
+        sleep 1
+    done
+    if ! running; then
+        echo "sonare-hostd exited at once; the last lines of $OUT:"
+        tail -n 15 "$OUT"
+        exit 1
+    fi
+    echo "sonare-hostd is running (pid $(cat "$PIDFILE"))."
+    echo "Dashboard: sonare-host open    Status: sonare-host status"
+}
+
+stop() {
+    if ! running; then
+        echo "sonare-hostd isn't running."
+    else
+        pid="$(cat "$PIDFILE")"
+        kill "$pid"
+        for _ in $(seq 1 20); do
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+        done
+        kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
+        echo "sonare-hostd stopped."
+    fi
+    rm -f "$PIDFILE"
+    command -v termux-wake-unlock >/dev/null && termux-wake-unlock
+}
+
+case "${1:-}" in
+    start) start ;;
+    stop) stop ;;
+    restart) stop; start ;;
+    open)
+        url="$(sonare-hostd url)" || exit 1
+        if command -v termux-open-url >/dev/null; then termux-open-url "$url"; else echo "$url"; fi
+        ;;
+    ""|-h|--help|help)
+        cat <<'EOF'
+sonare-host start | stop | restart | open
+sonare-host status | connect | disconnect | check | update | logs [NAME] | setup ... | url | version
+EOF
+        ;;
+    *) exec sonare-hostd "$@" ;;
+esac

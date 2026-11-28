@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sonare Host</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --text:#16181d; --muted:#667085; --line:#e4e7ec;
+          --ok:#12805c; --warn:#b54708; --bad:#b42318; --accent:#3b5bdb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1115; --card:#181b21; --text:#e8eaee; --muted:#98a1b2; --line:#2a2f38;
+            --ok:#3ccb8f; --warn:#f5a524; --bad:#f97066; --accent:#7c95ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 2px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  .sub { color:var(--muted); font-size:13px; word-break:break-all; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin:12px 0; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; font-weight:600; border:1px solid currentColor; }
+  .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); } .muted { color:var(--muted); }
+  button { font:inherit; font-weight:600; border-radius:10px; padding:10px 18px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td { padding:6px 4px; border-top:1px solid var(--line); vertical-align:top; }
+  tr:first-child td { border-top:0; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  a { color:var(--accent); }
+  .tabs button { padding:6px 12px; font-size:13px; }
+  .tabs button.on { border-color:var(--accent); color:var(--accent); }
+  pre { margin:10px 0 0; max-height:320px; overflow:auto; font:12px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-all; }
+  .err { margin-top:8px; color:var(--bad); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <div class="grow">
+      <h1 id="name">Sonare Host</h1>
+      <div class="sub" id="hostname"></div>
+    </div>
+    <span class="pill muted" id="phase">…</span>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="grow">
+        <div id="headline">Loading…</div>
+        <div class="sub" id="url"></div>
+      </div>
+      <button class="primary" id="connect">Connect</button>
+      <button id="disconnect">Disconnect</button>
+    </div>
+    <div class="err" id="error" hidden></div>
+  </div>
+
+  <div class="card" id="signin" hidden>
+    <h2>Tailscale</h2>
+    <div>This phone isn't signed in to your tailnet yet. Open the link and approve it:</div>
+    <div style="margin-top:8px"><a id="authlink" target="_blank" rel="noopener"></a></div>
+  </div>
+
+  <div class="card">
+    <h2>Parts</h2>
+    <table id="parts"></table>
+  </div>
+
+  <div class="card">
+    <div class="row"><h2 class="grow" style="margin:0">Checks</h2><button id="runcheck">Run checks</button></div>
+    <table id="checks" style="margin-top:8px"></table>
+  </div>
+
+  <div class="card">
+    <h2>Traffic through Funnel</h2>
+    <table id="traffic"></table>
+  </div>
+
+  <div class="card">
+    <div class="row"><h2 class="grow" style="margin:0">This phone</h2><button id="update">Update parts</button></div>
+    <table id="info" style="margin-top:8px"></table>
+  </div>
+
+  <div class="card">
+    <h2>Logs</h2>
+    <div class="row tabs" id="logtabs"></div>
+    <pre id="log"></pre>
+  </div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mb = (n) => (n / 1e6).toFixed(1) + " MB";
+const ago = (t) => { const s = Math.max(0, (Date.now() - new Date(t)) / 1000);
+  return s < 90 ? Math.round(s) + " s" : s < 5400 ? Math.round(s / 60) + " min" : s < 172800 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d"; };
+const stateClass = { running:"ok", serving:"ok", starting:"warn", restarting:"warn", updating:"warn", stopping:"warn", failed:"bad", stopped:"muted", idle:"muted" };
+
+async function api(path, method = "GET") {
+  const r = await fetch(path, { method, credentials: "same-origin" });
+  if (!r.ok && r.status !== 202) throw new Error((await r.text()) || r.statusText);
+  return r.json();
+}
+
+let logName = "hostd";
+const logNames = ["hostd", "piped", "bg-helper", "piped-proxy", "tailscale"];
+$("logtabs").innerHTML = logNames.map((n) => `<button data-log="${n}">${n}</button>`).join("");
+$("logtabs").onclick = (e) => { if (e.target.dataset.log) { logName = e.target.dataset.log; loadLog(); } };
+
+function render(s) {
+  $("name").textContent = s.host.name || "Sonare Host";
+  $("hostname").textContent = s.host.hostname + " · " + s.host.mode + " · sonare-hostd " + s.version;
+  $("phase").textContent = s.phase;
+  $("phase").className = "pill " + (stateClass[s.phase] || "muted");
+  const ts = s.tailscale || {};
+  const headline = s.serving ? "Serving Piped to Sonare"
+    : s.phase === "idle" ? "Not serving" : s.phase.charAt(0).toUpperCase() + s.phase.slice(1) + "…";
+  $("headline").textContent = headline;
+  $("url").textContent = s.publicUrl ? s.publicUrl + "  (media on :8443)" : "Tailscale: " + (ts.state || "starting");
+  $("connect").disabled = s.serving || ["starting", "updating"].includes(s.phase) || !s.host.keySet;
+  $("disconnect").disabled = !s.serving && s.phase !== "starting";
+  const err = s.lastError || ts.lastError;
+  $("error").hidden = !err && s.host.keySet;
+  $("error").textContent = err || (!s.host.keySet ? "No Piped key yet: run `sonare-hostd setup --key …`." : "");
+  $("signin").hidden = !(ts.state === "NeedsLogin" && ts.authUrl);
+  $("authlink").href = $("authlink").textContent = ts.authUrl || "";
+
+  $("parts").innerHTML = (s.parts || []).map((p) =>
+    `<tr><td>${esc(p.name)}</td><td><span class="${stateClass[p.state] || ""}">${esc(p.state)}</span>` +
+    (p.lastError ? `<div class="sub">${esc(p.lastError)}</div>` : "") +
+    `</td><td class="num">${p.state === "running" ? ago(p.since) : ""}</td><td class="num muted">${p.restarts ? p.restarts + " restarts" : ""}</td></tr>`).join("");
+
+  const c = s.check;
+  $("checks").innerHTML = c ? c.steps.map((st) =>
+    `<tr><td>${esc(st.name)}</td><td class="${st.ok ? "ok" : "bad"}">${st.ok ? "ok" : "failed"}</td><td>${esc(st.detail)}</td><td class="num muted">${st.ms} ms</td></tr>`).join("") +
+    `<tr><td colspan="4" class="sub">Last run ${ago(c.at)} ago</td></tr>` : `<tr><td class="muted">Not run yet</td></tr>`;
+  $("runcheck").disabled = !s.serving;
+
+  const g = s.gates || {};
+  $("traffic").innerHTML = [["API (:443)", g.api], ["Media (:8443)", g.media]].map(([n, x]) =>
+    `<tr><td>${n}</td><td class="num">${x ? x.requests : 0} requests</td><td class="num">${x ? mb(x.bytesOut) : "0 MB"} sent</td></tr>`).join("");
+
+  const b = s.bundle || {};
+  const prog = Object.entries(s.progress || {}).map(([k, [d, t]]) => `${k} ${Math.round(100 * d / Math.max(t, 1))}%`).join(", ");
+  $("info").innerHTML = [
+    ["Parts version", (b.version || "not downloaded") + (prog ? " · downloading " + prog : "")],
+    ["Tailscale", (ts.state || "—") + (ts.ips && ts.ips.length ? " · " + ts.ips.join(", ") : "")],
+    ["HTTPS certificate", ts.certOk ? "ready" : "not yet"],
+    ["Up since", ago(s.startedAt) + " ago"],
+    ["Device id", s.host.uuid],
+  ].map(([k, v]) => `<tr><td class="muted">${k}</td><td>${esc(v)}</td></tr>`).join("");
+  $("update").disabled = ["updating", "starting"].includes(s.phase);
+}
+
+async function refresh() {
+  try { render(await api("/api/status")); } catch (e) { $("headline").textContent = "Can't reach sonare-hostd: " + e.message; }
+}
+async function loadLog() {
+  document.querySelectorAll("#logtabs button").forEach((b) => b.classList.toggle("on", b.dataset.log === logName));
+  try {
+    const lines = await api("/api/logs?n=300&name=" + encodeURIComponent(logName));
+    const pre = $("log"); const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 20;
+    pre.textContent = lines.map((l) => l.text).join("\n");
+    if (atBottom) pre.scrollTop = pre.scrollHeight;
+  } catch (e) { $("log").textContent = e.message; }
+}
+$("connect").onclick = async () => { await api("/api/connect", "POST"); refresh(); };
+$("disconnect").onclick = async () => { if (confirm("Stop serving Piped from this phone?")) { await api("/api/disconnect", "POST"); refresh(); } };
+$("runcheck").onclick = async () => { $("runcheck").disabled = true; try { await api("/api/check", "POST"); } finally { refresh(); } };
+$("update").onclick = async () => { await api("/api/update", "POST"); refresh(); };
+refresh(); loadLog();
+setInterval(refresh, 2000); setInterval(loadLog, 4000);
+</script>
+</body>
+</html>

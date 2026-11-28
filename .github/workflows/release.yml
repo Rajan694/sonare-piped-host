@@ -1,0 +1,96 @@
+name: Release
+
+# Tag vX.Y.Z to publish what phones download from releases/latest/download/:
+#   sonare-hostd-android-arm64 (phones), sonare-hostd-android-amd64 (x86_64 emulators),
+#   sonare-hostd-linux-amd64 (a PC, for external-stack testing), sonare-host, install.sh,
+#   manifest.json, jre.tar.zst, bg.tar.zst, proxy.tar.zst, piped.jar, SHA256SUMS
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to publish (e.g. v0.1.1); it is created on the current commit"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        run: |
+          tag="${{ github.event.inputs.tag || github.ref_name }}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "piped_ref=$(grep -vE '^\s*(#|$)' bundle/piped.lock | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out sonare-piped-backend at bundle/piped.lock
+        uses: actions/checkout@v4
+        with:
+          repository: Rajan694/sonare-piped-backend
+          ref: ${{ steps.v.outputs.piped_ref }}
+          path: sonare-piped-backend
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: zulu
+          java-version: "21"
+          cache: gradle
+
+      - name: Build piped.jar
+        working-directory: sonare-piped-backend
+        run: |
+          [ -s VERSION ] || git rev-parse --short HEAD > VERSION
+          ./gradlew --no-daemon shadowJar
+          ls -la build/libs/
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Export the arm64 parts
+        env:
+          PIPED_BACKEND: ${{ github.workspace }}/sonare-piped-backend
+          PIPED_JAR: ${{ github.workspace }}/sonare-piped-backend/build/libs/piped-1.0-all.jar
+          BUNDLE_VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          PIPED_COMMIT="$(git -C "$PIPED_BACKEND" rev-parse HEAD)" bundle/export.sh "$PWD/release"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hostd/go.mod
+          cache-dependency-path: hostd/go.sum
+
+      - name: Build sonare-hostd
+        working-directory: hostd
+        run: |
+          go test ./...
+          # GOOS=android, not linux: Go's linux build calls faccessat2, which Android's app
+          # seccomp filter answers with SIGSYS. The android build avoids it.
+          for target in android/arm64 android/amd64 linux/amd64; do
+            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath \
+              -ldflags "-s -w -X main.Version=${{ steps.v.outputs.version }}" \
+              -o "../release/sonare-hostd-${target%/*}-${target#*/}" ./cmd/sonare-hostd
+          done
+
+      - name: Termux scripts and checksums
+        run: |
+          cp termux/install.sh termux/sonare-host release/
+          cd release
+          sha256sum -- * | grep -v ' SHA256SUMS$' > SHA256SUMS
+          cat SHA256SUMS
+          ls -la
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" release/* \
+            --target "$GITHUB_SHA" \
+            --title "sonare-piped-host ${{ steps.v.outputs.tag }}" \
+            --notes "Phone host ${{ steps.v.outputs.version }}. Parts: $(jq -r '.parts | to_entries | map("\(.key) \(.value.source)") | join(", ")' release/manifest.json)."

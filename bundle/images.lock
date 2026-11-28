@@ -1,0 +1,4 @@
+# Images the phone parts are exported from, pinned by digest (the multi-arch index; the export picks arm64).
+# bg-helper and piped-proxy aren't listed here: export.sh reads them from sonare-piped-backend's
+# docker-compose.yml, so `./runPiped.sh bump` on the PC reaches the phones with the next release.
+jre=eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d
