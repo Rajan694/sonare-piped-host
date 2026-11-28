@@ -1,0 +1,47 @@
+plugins {
+    id "com.android.application"
+}
+
+// Release signing uses the same upload key as the Sonare app, from ~/.gradle/gradle.properties
+// (SONARE_UPLOAD_STORE_FILE, _STORE_PASSWORD, _KEY_ALIAS, _KEY_PASSWORD). Without them the
+// release build is signed with the debug key, which is fine for trying it out but can't update
+// an install signed with the upload key.
+def hasUploadKey = project.hasProperty("SONARE_UPLOAD_STORE_FILE")
+
+android {
+    namespace = "vip.sonare.host"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "vip.sonare.host"
+        minSdk = 24
+        // Not 28 like Termux: this app runs no programs itself, Termux does.
+        targetSdk = 34
+        // major*1000000 + minor*1000 + patch, like the Sonare app.
+        versionCode = 2000
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        if (hasUploadKey) {
+            upload {
+                storeFile = file(SONARE_UPLOAD_STORE_FILE)
+                storePassword = SONARE_UPLOAD_STORE_PASSWORD
+                keyAlias = SONARE_UPLOAD_KEY_ALIAS
+                keyPassword = SONARE_UPLOAD_KEY_PASSWORD
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = hasUploadKey ? signingConfigs.upload : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}
