@@ -24,12 +24,12 @@ jobs:
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - run: go vet ./...
       - run: go test ./...
-      - name: Build for phones (android/arm64)
-        run: CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o /dev/null ./cmd/sonare-hostd
+      - name: Build for phones (android/arm64, with the cert patch)
+        run: ./build.sh android/arm64 -o "$RUNNER_TEMP"
 
   scripts:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: shellcheck
-        run: shellcheck -x termux/install.sh termux/sonare-host bundle/export.sh
+        run: shellcheck -x termux/install.sh termux/sonare-host bundle/export.sh hostd/build.sh

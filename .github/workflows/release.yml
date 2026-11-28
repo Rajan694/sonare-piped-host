@@ -70,13 +70,9 @@ jobs:
         working-directory: hostd
         run: |
           go test ./...
-          # GOOS=android, not linux: Go's linux build calls faccessat2, which Android's app
-          # seccomp filter answers with SIGSYS. The android build avoids it.
-          for target in android/arm64 android/amd64 linux/amd64; do
-            CGO_ENABLED=0 GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath \
-              -ldflags "-s -w -X main.Version=${{ steps.v.outputs.version }}" \
-              -o "../release/sonare-hostd-${target%/*}-${target#*/}" ./cmd/sonare-hostd
-          done
+          # build.sh builds for GOOS=android (the linux build is killed by Android's seccomp
+          # filter) and puts Tailscale's cert endpoint back into the Android build (Funnel needs it).
+          ./build.sh android/arm64 android/amd64 linux/amd64 -o ../release -v "${{ steps.v.outputs.version }}"
 
       - name: Termux scripts and checksums
         run: |

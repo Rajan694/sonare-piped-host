@@ -16,3 +16,4 @@ android/local.properties
 # Editors
 .idea/
 .vscode/
+hostd/vendor/
