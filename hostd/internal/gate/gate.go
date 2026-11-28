@@ -75,10 +75,15 @@ func (g *Gate) SetServing(on bool) { g.serving.Store(on) }
 
 func (g *Gate) Serving() bool { return g.serving.Load() }
 
-func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// Authorized says whether r carries the shared key.
+func (g *Gate) Authorized(r *http.Request) bool {
 	key := *g.key.Load()
 	got := r.Header.Get(KeyHeader)
-	if key == "" || got == "" || subtle.ConstantTimeCompare([]byte(got), []byte(key)) != 1 {
+	return key != "" && got != "" && subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1
+}
+
+func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !g.Authorized(r) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}

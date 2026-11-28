@@ -7,7 +7,8 @@
 #
 #   SONARE_HOST_BASE=url   where to download from (default: the latest GitHub release)
 #   SONARE_HOST_NAME=name  name for this phone (default: the phone model)
-#   SONARE_PIPED_KEY=hex   the PIPED_KEY (default: ask)
+#   SONARE_PIPED_KEY=hex   the PIPED_KEY (default: ask; or enter it later in the dashboard)
+#   SONARE_NONINTERACTIVE=1  ask nothing (the Sonare Host app's command sets this)
 set -euo pipefail
 
 BASE="${SONARE_HOST_BASE:-https://github.com/Rajan694/sonare-piped-host/releases/latest/download}"
@@ -47,13 +48,15 @@ if [ ! -f "$HOME_DIR/host.json" ]; then
     model="$(getprop ro.product.marketname 2>/dev/null || true)"
     [ -n "$model" ] || model="$(getprop ro.product.model 2>/dev/null || echo phone)"
     name="${SONARE_HOST_NAME:-}"
-    if [ -z "$name" ]; then
+    if [ -z "$name" ] && [ "${SONARE_NONINTERACTIVE:-}" = 1 ]; then
+        name="$model"
+    elif [ -z "$name" ]; then
         printf 'Name for this phone [%s]: ' "$model" >/dev/tty
         read -r name </dev/tty || true
         name="${name:-$model}"
     fi
     key="${SONARE_PIPED_KEY:-}"
-    if [ -z "$key" ]; then
+    if [ -z "$key" ] && [ "${SONARE_NONINTERACTIVE:-}" != 1 ]; then
         echo "Paste PIPED_KEY from sonare-piped-backend/.env on the PC (leave empty to add it later):" >/dev/tty
         read -rs key </dev/tty || true
         echo >/dev/tty
@@ -63,6 +66,14 @@ if [ ! -f "$HOME_DIR/host.json" ]; then
 else
     echo "Already set up ($HOME_DIR/host.json); keeping it."
 fi
+
+say "Let the Sonare Host app run sonare-host commands"
+mkdir -p "$HOME/.termux"
+PROPS="$HOME/.termux/termux.properties"
+if ! grep -qE '^\s*allow-external-apps\s*=\s*true' "$PROPS" 2>/dev/null; then
+    printf '\n# Lets the Sonare Host app start and stop sonare-hostd (RUN_COMMAND).\nallow-external-apps = true\n' >>"$PROPS"
+fi
+command -v termux-reload-settings >/dev/null && termux-reload-settings || true
 
 say "Start on boot (Termux:Boot)"
 mkdir -p "$HOME/.termux/boot"
@@ -80,6 +91,7 @@ sonare-host restart
 cat <<'EOF'
 
 Next:
+  0. Using the Sonare Host app? Go back to it now; it does the rest.
   1. sonare-host status       shows a Tailscale sign-in link the first time; open it and approve.
   2. sonare-host open         the dashboard; press Connect (first time downloads ~310 MB of parts).
   3. Once, in Android settings: Termux, Termux:Boot -> Battery -> Unrestricted / no optimisation,

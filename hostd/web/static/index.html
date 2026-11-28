@@ -58,6 +58,16 @@
     <div class="err" id="error" hidden></div>
   </div>
 
+  <div class="card" id="setup" hidden>
+    <h2>Piped key</h2>
+    <div>Paste <code>PIPED_KEY</code> from <code>sonare-piped-backend/.env</code> on the PC (the same key Render has).</div>
+    <div class="row" style="margin-top:10px">
+      <input id="keyinput" class="grow" type="password" autocomplete="off" placeholder="64 hex characters"
+        style="font:inherit;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)">
+      <button class="primary" id="savekey">Save</button>
+    </div>
+  </div>
+
   <div class="card" id="signin" hidden>
     <h2>Tailscale</h2>
     <div>This phone isn't signed in to your tailnet yet. Open the link and approve it:</div>
@@ -143,10 +153,18 @@ function render(s) {
     `<tr><td>${n}</td><td class="num">${x ? x.requests : 0} requests</td><td class="num">${x ? mb(x.bytesOut) : "0 MB"} sent</td></tr>`).join("");
 
   const b = s.bundle || {};
+  const dev = s.device || {};
+  $("setup").hidden = s.host.keySet;
   const prog = Object.entries(s.progress || {}).map(([k, [d, t]]) => `${k} ${Math.round(100 * d / Math.max(t, 1))}%`).join(", ");
   $("info").innerHTML = [
     ["Parts version", (b.version || "not downloaded") + (prog ? " · downloading " + prog : "")],
     ["Tailscale", (ts.state || "—") + (ts.ips && ts.ips.length ? " · " + ts.ips.join(", ") : "")],
+    ["Network", dev.network ? dev.network.type + (dev.network.metered ? " (metered)" : "") : "—"],
+    ["Battery", dev.battery ? dev.battery.level + "% · " + dev.battery.temperature.toFixed(1) + " °C" + (dev.battery.charging ? " · charging" : "") : "needs Termux:API"],
+    ["Data served " + ((dev.data && dev.data.month) || ""), dev.data ? "Wi-Fi " + mb(dev.data.wifiBytes) + " · mobile " + mb(dev.data.mobileBytes) : "—"],
+    ["Mode", s.host.mode + " · priority " + s.host.priority],
+    ["Backend", s.backend && s.backend.reply ? "this phone is " + s.backend.reply.you + (s.backend.reply.active ? " · active: " + s.backend.reply.active.name : "") : (s.backend && s.backend.lastError) || "not told yet"],
+    ["Phone", [dev.model, dev.android && "Android " + dev.android].filter(Boolean).join(" · ") || "—"],
     ["HTTPS certificate", ts.certOk ? "ready" : "not yet"],
     ["Up since", ago(s.startedAt) + " ago"],
     ["Device id", s.host.uuid],
@@ -170,6 +188,12 @@ $("connect").onclick = async () => { await api("/api/connect", "POST"); refresh(
 $("disconnect").onclick = async () => { if (confirm("Stop serving Piped from this phone?")) { await api("/api/disconnect", "POST"); refresh(); } };
 $("runcheck").onclick = async () => { $("runcheck").disabled = true; try { await api("/api/check", "POST"); } finally { refresh(); } };
 $("update").onclick = async () => { await api("/api/update", "POST"); refresh(); };
+$("savekey").onclick = async () => {
+  const key = $("keyinput").value.trim();
+  const r = await fetch("/api/setup", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+  if (!r.ok) { alert((await r.json()).error || "Couldn't save the key"); return; }
+  $("keyinput").value = ""; refresh();
+};
 refresh(); loadLog();
 setInterval(refresh, 2000); setInterval(loadLog, 4000);
 </script>

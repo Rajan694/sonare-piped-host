@@ -17,6 +17,7 @@ import (
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/bundle"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/check"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/config"
+	"github.com/Rajan694/sonare-piped-host/hostd/internal/device"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/funnel"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/gate"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/logring"
@@ -51,6 +52,7 @@ type Daemon struct {
 	APIGate   *gate.Gate
 	MediaGate *gate.Gate
 	Logs      map[string]*logring.Ring
+	Device    *device.Monitor
 
 	startedAt time.Time
 
@@ -125,6 +127,18 @@ func New(version string, paths config.Paths, host *config.Host, opt Options) (*D
 	d.APIGate.SetKey(host.PipedKey)
 	d.MediaGate.SetKey(host.PipedKey)
 	tsLog := d.Logs[LogTailscale]
+	d.Device = &device.Monitor{
+		StateFile: filepath.Join(paths.Root, "data-usage.json"),
+		Served:    func() int64 { return d.APIGate.BytesOut.Load() + d.MediaGate.BytesOut.Load() },
+		Logf:      d.logf,
+		OnNetworkChange: func(device.Network) {
+			// Tell the backend (it ranks unmetered phones first) and re-check over the new path.
+			go d.tellBackend(context.Background(), backend.Register, d.currentRole())
+			if d.Phase() == PhaseServing {
+				go d.runCheck(context.Background())
+			}
+		},
+	}
 	d.Node = &funnel.Node{
 		Dir:      paths.Tsnet,
 		Hostname: host.Hostname(),
@@ -169,7 +183,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return
 		}
 		d.logf("tailscale is up as %s", d.Node.Status().DNSName)
-		if err := d.Node.Serve(funnel.Handlers{API: d.APIGate, Media: d.MediaGate, Tailnet: d.TailnetHandler()}); err != nil {
+		if err := d.Node.Serve(funnel.Handlers{API: d.FunnelAPIHandler(), Media: d.MediaGate, Tailnet: d.TailnetHandler()}); err != nil {
 			d.logf("funnel: %v", err)
 			d.setPhase(d.Phase(), err)
 			return
@@ -184,6 +198,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		}
 	}()
 	go d.checkLoop(ctx)
+	go d.Device.Run(ctx)
 	<-ctx.Done()
 	d.logf("shutting down")
 	d.APIGate.SetServing(false)
@@ -260,6 +275,18 @@ func (d *Daemon) Disconnect() error {
 	return d.saveAutoConnect(false)
 }
 
+// currentRole is what this phone should tell the backend it is when nothing changed but its
+// details (network, version).
+func (d *Daemon) currentRole() string {
+	switch {
+	case !d.APIGate.Serving():
+		return backend.RoleReleased
+	case d.Host.Mode == config.ModeStandby:
+		return backend.RoleStandby
+	}
+	return backend.RoleActive
+}
+
 // tellBackend reports this phone's role to the Sonare backend. Failures are logged, never fatal:
 // the backend also falls back to other phones and the PC on its own.
 func (d *Daemon) tellBackend(ctx context.Context, action, role string) {
@@ -274,11 +301,15 @@ func (d *Daemon) tellBackend(ctx context.Context, action, role string) {
 	if len(name) > 63 {
 		name = name[:63]
 	}
+	nw := d.Device.Info().Network
+	if nw.Type == "" {
+		nw.Type = "unknown"
+	}
 	c := &backend.Client{BaseURL: d.Host.BackendURL, Key: d.Host.PipedKey}
 	rep, err := c.Do(ctx, backend.Request{
 		UUID: d.Host.UUID, Action: action, Role: role, APIURL: apiURL,
 		Name: name, Priority: d.Host.Priority, Version: d.Version,
-		Network: "unknown", Mode: d.Host.Mode,
+		Network: nw.Type, Metered: nw.Metered, Mode: d.Host.Mode,
 	})
 	d.mu.Lock()
 	d.be = BackendInfo{URL: d.Host.BackendURL, Action: action, At: time.Now(), Reply: rep}
@@ -428,6 +459,7 @@ type Status struct {
 	StartedAt time.Time           `json:"startedAt"`
 	Process   ProcessInfo         `json:"process"`
 	Backend   BackendInfo         `json:"backend"`
+	Device    device.Info         `json:"device"`
 }
 
 type HostInfo struct {
@@ -460,6 +492,7 @@ func (d *Daemon) Status() Status {
 	s := Status{
 		Version: d.Version, Phase: d.phase, LastError: d.lastErr, Check: d.lastCheck,
 		StartedAt: d.startedAt, Process: ProcessInfo{PID: os.Getpid()}, Backend: d.be,
+		Device: d.Device.Info(),
 	}
 	if len(d.progress) > 0 {
 		s.Progress = map[string][2]int64{}
