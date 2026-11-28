@@ -1,8 +1,8 @@
 name: Release
 
 # Tag vX.Y.Z to publish what phones download from releases/latest/download/:
-#   sonare-hostd-android-arm64 (phones), sonare-hostd-android-amd64 (x86_64 emulators),
-#   sonare-hostd-linux-amd64 (a PC, for external-stack testing), sonare-host, install.sh,
+#   sonare-hostd-android-arm64 (phones; android/amd64 would need the NDK, as Go only links
+#   android/arm64 without cgo), sonare-hostd-linux-amd64 (a PC, for external-stack testing), sonare-host, install.sh,
 #   manifest.json, jre.tar.zst, bg.tar.zst, proxy.tar.zst, piped.jar, SHA256SUMS
 on:
   push:
@@ -72,7 +72,7 @@ jobs:
           go test ./...
           # build.sh builds for GOOS=android (the linux build is killed by Android's seccomp
           # filter) and puts Tailscale's cert endpoint back into the Android build (Funnel needs it).
-          ./build.sh android/arm64 android/amd64 linux/amd64 -o ../release -v "${{ steps.v.outputs.version }}"
+          ./build.sh android/arm64 linux/amd64 -o ../release -v "${{ steps.v.outputs.version }}"
 
       - name: Termux scripts and checksums
         run: |

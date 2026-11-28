@@ -19,7 +19,6 @@ die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 [ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ] || die "run this inside Termux (from F-Droid or GitHub, not the Play Store)"
 case "$(uname -m)" in
     aarch64) ARCH=android-arm64 ;;
-    x86_64) ARCH=android-amd64 ;;
     *) die "this phone is $(uname -m); sonare-host needs a 64-bit ARM phone" ;;
 esac
 
