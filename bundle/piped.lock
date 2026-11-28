@@ -1,3 +1,3 @@
 # The sonare-piped-backend commit (or branch) the release builds piped.jar from.
-# 80ae7f1 adds BIND_ADDRESS, which phones use to keep Piped on 127.0.0.1.
-80ae7f14237cc86a01346fa904e0b06f056a4f86
+# 11cdc48 adds BIND_ADDRESS, which phones use to keep Piped on 127.0.0.1.
+11cdc48f57716422f22bd858137965380e2a9434
