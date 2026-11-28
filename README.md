@@ -10,7 +10,8 @@ A phone on any network (home Wi-Fi, another Wi-Fi or mobile data) runs:
 
 They are the same pinned images as the PC setup, unpacked and run under [proot](https://github.com/termux/proot). The phone publishes them through Tailscale Funnel on its own address, `https://sonare-host-<device>.<tailnet>.ts.net`. The Sonare backend sends Piped traffic to whichever phone is active, and falls back to a standby phone or the PC.
 
-> **Status:** in progress. See the plan in [docs/HOSTING-PHONE.md](docs/HOSTING-PHONE.md) as it lands.
+> **Status:** Termux hosting works (tested on a Realme X2, Android 11). The Android app is next.
+> Setup and details: [docs/HOSTING-PHONE.md](docs/HOSTING-PHONE.md).
 
 ## Pieces
 
