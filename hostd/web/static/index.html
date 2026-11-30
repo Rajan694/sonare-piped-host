@@ -119,6 +119,16 @@ const logNames = ["hostd", "piped", "bg-helper", "piped-proxy", "tailscale"];
 $("logtabs").innerHTML = logNames.map((n) => `<button data-log="${n}">${n}</button>`).join("");
 $("logtabs").onclick = (e) => { if (e.target.dataset.log) { logName = e.target.dataset.log; loadLog(); } };
 
+// What this phone's own probe through the Funnel relays found (the backend's way in).
+function reachText(r) {
+  if (!r) return "not tried yet";
+  if (r.error) return "not reachable: " + r.error;
+  const ok = r.relays.filter((x) => x.ok).length;
+  const bad = r.relays.filter((x) => !x.ok).map((x) => x.ip + " " + x.error).join("; ");
+  return (ok === r.relays.length ? "reachable" : ok === 0 ? "not reachable" : "partly reachable") +
+    ` (${ok} of ${r.relays.length} relays, ${ago(r.at)} ago)` + (bad ? " · " + bad : "");
+}
+
 function render(s) {
   $("name").textContent = s.host.name || "Sonare Host";
   $("hostname").textContent = s.host.hostname + " · " + s.host.mode + " · sonare-hostd " + s.version;
@@ -159,6 +169,7 @@ function render(s) {
   $("info").innerHTML = [
     ["Parts version", (b.version || "not downloaded") + (prog ? " · downloading " + prog : "")],
     ["Tailscale", (ts.state || "—") + (ts.ips && ts.ips.length ? " · " + ts.ips.join(", ") : "")],
+    ["From the internet", reachText(s.reach)],
     ["Network", dev.network ? dev.network.type + (dev.network.metered ? " (metered)" : "") : "—"],
     ["Battery", dev.battery ? dev.battery.level + "% · " + dev.battery.temperature.toFixed(1) + " °C" + (dev.battery.charging ? " · charging" : "") : "needs Termux:API"],
     ["Data served " + ((dev.data && dev.data.month) || ""), dev.data ? "Wi-Fi " + mb(dev.data.wifiBytes) + " · mobile " + mb(dev.data.mobileBytes) : "—"],

@@ -11,6 +11,7 @@ All paths are under `/_sonare/` on the API port (:443):
 | Method | Path | What it does | Answer |
 | --- | --- | --- | --- |
 | GET | `/_sonare/status` | Live status (below) | 200 JSON |
+| GET | `/_sonare/ping` | Nothing: proof that the way in works (the phone's own reachability probe uses it) | 204 |
 | POST | `/_sonare/connect` | Start serving: parts up, checks run, gate open, then claim (or register as standby) | 202 `{"status":"connecting"}` |
 | POST | `/_sonare/disconnect` | Stop serving: gate answers 503, parts stop, release | 200 `{"status":"stopped"}` |
 | POST | `/_sonare/check` | Run the Piped checks now (only while serving) | 200 check result, or 409 `{"error":"not serving"}` |
@@ -39,6 +40,10 @@ All paths are under `/_sonare/` on the API port (:443):
              { "name": "piped-proxy", … }, { "name": "piped", … } ],
   "bundle": { "ready": true, "version": "0.1.1", "sources": { "jre": "…", "piped": "…", "bg": "…", "proxy": "…" } },
   "check": { "at": "…", "ok": true, "steps": [ { "name": "search", "ok": true, "detail": "…", "ms": 870 }, … ] },
+  // The phone pinging its own public address through each Funnel relay, every 90 s (4 min on
+  // metered networks). The checks above run against 127.0.0.1, so only this says whether the
+  // internet (the backend) can get in. "error" is set when the name doesn't resolve.
+  "reach": { "at": "…", "ok": true, "relays": [ { "ip": "176.58.90.46", "ok": true, "ms": 310 }, … ] },
   "progress": { "jre": [12000000, 77000000] },   // only while downloading
   "startedAt": "…",
   "backend": { "url": "https://api.sonare.vip", "action": "claim", "at": "…",

@@ -22,6 +22,7 @@ import (
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/gate"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/logring"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/parts"
+	"github.com/Rajan694/sonare-piped-host/hostd/internal/reach"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/stack"
 )
 
@@ -53,6 +54,7 @@ type Daemon struct {
 	MediaGate *gate.Gate
 	Logs      map[string]*logring.Ring
 	Device    *device.Monitor
+	Reach     *reach.Prober
 
 	startedAt time.Time
 
@@ -62,6 +64,7 @@ type Daemon struct {
 	phase     Phase
 	lastErr   string
 	lastCheck *check.Result
+	lastReach *reach.Result
 	progress  map[string][2]int64
 	manifest  string
 	be        BackendInfo
@@ -139,6 +142,7 @@ func New(version string, paths config.Paths, host *config.Host, opt Options) (*D
 			}
 		},
 	}
+	d.Reach = &reach.Prober{}
 	d.Node = &funnel.Node{
 		Dir:      paths.Tsnet,
 		Hostname: host.Hostname(),
@@ -189,6 +193,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 			return
 		}
 		d.logf("funnel is listening on %s (:443) and :8443", d.PublicURL())
+		go d.reachLoop(ctx)
 		if d.Host.AutoConnect {
 			if err := d.Connect(ctx); err != nil {
 				d.logf("reconnect after start failed: %v", err)
@@ -402,6 +407,42 @@ func (d *Daemon) runCheck(ctx context.Context) check.Result {
 	return res
 }
 
+// How often to ping this phone's own Funnel address through each relay: often enough that
+// Tailscale never drops the tunnels as idle (it trims peers after about five minutes), less
+// often on a metered network. Variables so the tests can shorten them.
+var (
+	reachEvery        = 90 * time.Second
+	reachEveryMetered = 4 * time.Minute
+)
+
+// reachLoop probes the public address until ctx ends, whether or not the phone is serving: the
+// admin page's buttons need the address too. It logs when the answer changes.
+func (d *Daemon) reachLoop(ctx context.Context) {
+	var prev *reach.Result
+	for {
+		res := d.Reach.Probe(ctx, d.PublicURL(), d.Host.PipedKey)
+		if ctx.Err() != nil {
+			return
+		}
+		d.mu.Lock()
+		d.lastReach = &res
+		d.mu.Unlock()
+		if prev == nil || prev.OK != res.OK || prev.Reached() != res.Reached() || (prev.Error == "") != (res.Error == "") {
+			d.logf("%s", res.Summary())
+		}
+		prev = &res
+		every := reachEvery
+		if d.Device.Info().Network.Metered {
+			every = reachEveryMetered
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
 // Check runs the Piped checks now (only while the parts run).
 func (d *Daemon) Check(ctx context.Context) (check.Result, error) {
 	if !d.Stack.Running() {
@@ -455,6 +496,7 @@ type Status struct {
 	Parts     []stack.PartStatus  `json:"parts"`
 	Bundle    BundleInfo          `json:"bundle"`
 	Check     *check.Result       `json:"check,omitempty"`
+	Reach     *reach.Result       `json:"reach,omitempty"` // this phone's address, tried from the internet
 	Progress  map[string][2]int64 `json:"progress,omitempty"`
 	StartedAt time.Time           `json:"startedAt"`
 	Process   ProcessInfo         `json:"process"`
@@ -490,7 +532,7 @@ type ProcessInfo struct {
 func (d *Daemon) Status() Status {
 	d.mu.Lock()
 	s := Status{
-		Version: d.Version, Phase: d.phase, LastError: d.lastErr, Check: d.lastCheck,
+		Version: d.Version, Phase: d.phase, LastError: d.lastErr, Check: d.lastCheck, Reach: d.lastReach,
 		StartedAt: d.startedAt, Process: ProcessInfo{PID: os.Getpid()}, Backend: d.be,
 		Device: d.Device.Info(),
 	}

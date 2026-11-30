@@ -370,7 +370,13 @@ public class MainActivity extends Activity {
         JSONObject host = s.optJSONObject("host");
         JSONObject ts = s.optJSONObject("tailscale");
         String name = host == null ? "" : host.optString("name");
-        if (serving) statusLine.setText("Serving Piped · " + name);
+        // The parts and checks run on this phone; reach is the phone trying its own address from
+        // the internet, the way the Sonare server gets in. Without it, "Serving" here and
+        // "Piped down" on the admin page could both be true at once.
+        JSONObject reach = s.optJSONObject("reach");
+        boolean unreachable = reach != null && reachedRelays(reach) == 0;
+        if (serving && unreachable) statusLine.setText("Serving, but unreachable · " + name);
+        else if (serving) statusLine.setText("Serving Piped · " + name);
         else if ("idle".equals(phase)) statusLine.setText("Not serving · " + name);
         else statusLine.setText(cap(phase) + "… · " + name);
 
@@ -385,6 +391,7 @@ public class MainActivity extends Activity {
         }
         JSONObject check = s.optJSONObject("check");
         if (check != null) d.append(d.length() > 0 ? " · " : "").append(check.optBoolean("ok") ? "checks ok" : "checks failing");
+        if (reach != null) d.append(d.length() > 0 ? "\n" : "").append(reachText(reach));
         if (ts != null && "NeedsLogin".equals(ts.optString("state"))) d.append(" · sign in to Tailscale below");
         if (host != null && !host.optBoolean("keySet")) d.append(" · Piped key needed below");
         String err = s.optString("lastError");
@@ -395,6 +402,32 @@ public class MainActivity extends Activity {
         connectBtn.setVisibility(serving ? View.GONE : View.VISIBLE);
         connectBtn.setEnabled(!busy && host != null && host.optBoolean("keySet"));
         disconnectBtn.setVisibility(serving || "starting".equals(phase) ? View.VISIBLE : View.GONE);
+    }
+
+    private static int reachedRelays(JSONObject reach) {
+        JSONArray relays = reach.optJSONArray("relays");
+        int ok = 0;
+        for (int i = 0; relays != null && i < relays.length(); i++) {
+            if (relays.optJSONObject(i).optBoolean("ok")) ok++;
+        }
+        return ok;
+    }
+
+    /** "Reachable from the internet (3 of 3 relays)", or why not. */
+    private static String reachText(JSONObject reach) {
+        String error = reach.optString("error");
+        if (!error.isEmpty()) return "Not reachable from the internet: " + error;
+        JSONArray relays = reach.optJSONArray("relays");
+        int total = relays == null ? 0 : relays.length();
+        int ok = reachedRelays(reach);
+        StringBuilder t = new StringBuilder(ok == total ? "Reachable from the internet"
+            : ok == 0 ? "Not reachable from the internet" : "Partly reachable from the internet");
+        t.append(" (").append(ok).append(" of ").append(total).append(" relays)");
+        for (int i = 0; relays != null && i < relays.length(); i++) {
+            JSONObject r = relays.optJSONObject(i);
+            if (!r.optBoolean("ok")) t.append("\n").append(r.optString("ip")).append(": ").append(r.optString("error"));
+        }
+        return t.toString();
     }
 
     private void action(String path) {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/backend"
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/config"
+	"github.com/Rajan694/sonare-piped-host/hostd/internal/reach"
 	"github.com/Rajan694/sonare-piped-host/hostd/web"
 )
 
@@ -65,6 +66,10 @@ func (d *Daemon) TailnetHandler() http.Handler {
 func (d *Daemon) FunnelAPIHandler() http.Handler {
 	ctl := http.NewServeMux()
 	ctl.HandleFunc("GET /_sonare/status", d.handleStatus)
+	// This phone's own reachability probe (package reach): no work, just proof the path is up.
+	ctl.HandleFunc("GET "+reach.PingPath, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 	ctl.HandleFunc("POST /_sonare/connect", d.handleConnect)
 	ctl.HandleFunc("POST /_sonare/disconnect", d.handleDisconnect)
 	ctl.HandleFunc("POST /_sonare/check", d.handleCheck)

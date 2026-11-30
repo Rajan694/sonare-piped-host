@@ -251,6 +251,9 @@ func status(paths config.Paths) error {
 			fmt.Printf("    %-8s %-5v %s\n", st.Name, st.OK, st.Detail)
 		}
 	}
+	if s.Reach != nil {
+		fmt.Printf("  internet   %s (%s)\n", s.Reach.Summary(), s.Reach.At.Format(time.TimeOnly))
+	}
 	for name, g := range s.Gates {
 		fmt.Printf("  gate %-5s %d requests, %.1f MB out\n", name, g.Requests, float64(g.BytesOut)/1e6)
 	}

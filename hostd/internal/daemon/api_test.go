@@ -79,3 +79,17 @@ func TestDisconnectFromControl(t *testing.T) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestPingAnswersWithoutTouchingTheGate(t *testing.T) {
+	d := newTestDaemon(t)
+	h := d.FunnelAPIHandler()
+	if c := call(t, h, "GET", "/_sonare/ping", "").Code; c != 403 {
+		t.Fatalf("ping without the key: %d", c)
+	}
+	if c := call(t, h, "GET", "/_sonare/ping", key).Code; c != 204 {
+		t.Fatalf("ping: %d, want 204 even while released", c)
+	}
+	if n := d.APIGate.Requests.Load(); n != 0 {
+		t.Fatalf("pings counted as %d Piped requests", n)
+	}
+}

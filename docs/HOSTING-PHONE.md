@@ -129,6 +129,13 @@ Nothing changes on Render: the backend keeps a list of phones, so no address nee
 - **Hard links become copies, and proot runs with `--link2symlink`.** Android refuses hard links.
 - **There is no `/etc/resolv.conf`.** sonare-hostd sets its own DNS servers, and writes
   `resolv.conf` into each part's filesystem.
+- **sonare-hostd pings its own Funnel address every 90 s.** Tailscale drops a Funnel relay's
+  tunnel to the phone after a few idle minutes. On 2026-11-30, rebuilding it took minutes. The
+  relays kept retrying the WireGuard handshake while the backend's requests timed out, so the admin
+  page said "Piped down" while the phone said "Serving". The ping, through every relay address, keeps
+  the tunnels in use. It also shows on the phone whether the internet can get in ("From the
+  internet" on the dashboard, the second status line in the app). The phone's own checks can't
+  show that, because they call Piped on 127.0.0.1.
 - **Testing from `adb shell` doesn't show these.** It has neither the app's seccomp filter nor
   its SELinux domain. Test inside Termux, for example over `sshd` reached with
   `adb forward tcp:8022 tcp:8022`.
