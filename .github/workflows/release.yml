@@ -1,9 +1,18 @@
 name: Release
 
 # Tag vX.Y.Z to publish what phones download from releases/latest/download/:
+#   sonare-host.apk (the Sonare Host app, the one file a person installs; the notes link it first),
 #   sonare-hostd-android-arm64 (phones; android/amd64 would need the NDK, as Go only links
 #   android/arm64 without cgo), sonare-hostd-linux-amd64 (a PC, for external-stack testing), sonare-host, install.sh,
 #   manifest.json, jre.tar.zst, bg.tar.zst, proxy.tar.zst, piped.jar, SHA256SUMS
+#
+# Repository secrets (Settings -> Secrets and variables -> Actions), the same four the Sonare app's
+# release uses (Rajan694/sonare), because the app only updates in place when every build is signed
+# with the same key:
+#   ANDROID_KEYSTORE_BASE64        base64 of ~/.gradle/sonare-upload.keystore
+#   SONARE_UPLOAD_STORE_PASSWORD   the keystore password
+#   SONARE_UPLOAD_KEY_ALIAS        the key alias
+#   SONARE_UPLOAD_KEY_PASSWORD     the key password
 on:
   push:
     tags: ["v*.*.*"]
@@ -74,6 +83,31 @@ jobs:
           # filter) and puts Tailscale's cert endpoint back into the Android build (Funnel needs it).
           ./build.sh android/arm64 linux/amd64 -o ../release -v "${{ steps.v.outputs.version }}"
 
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build the Sonare Host app (upload-key signed)
+        working-directory: android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.SONARE_UPLOAD_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SONARE_UPLOAD_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SONARE_UPLOAD_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The Android signing secrets are missing (see the top of release.yml)"
+            exit 1
+          fi
+          keystore="$RUNNER_TEMP/sonare-upload.keystore"
+          echo "$KEYSTORE" | base64 -d > "$keystore"
+          trap 'rm -f "$keystore"' EXIT
+          # Gradle reads ORG_GRADLE_PROJECT_<name> as the project property <name> (app/build.gradle).
+          ORG_GRADLE_PROJECT_SONARE_UPLOAD_STORE_FILE="$keystore" \
+          ORG_GRADLE_PROJECT_SONARE_UPLOAD_STORE_PASSWORD="$STORE_PASSWORD" \
+          ORG_GRADLE_PROJECT_SONARE_UPLOAD_KEY_ALIAS="$KEY_ALIAS" \
+          ORG_GRADLE_PROJECT_SONARE_UPLOAD_KEY_PASSWORD="$KEY_PASSWORD" \
+            ./gradlew --no-daemon assembleRelease -PhostVersion="${{ steps.v.outputs.version }}"
+          cp app/build/outputs/apk/release/app-release.apk ../release/sonare-host.apk
+
       - name: Termux scripts and checksums
         run: |
           cp termux/install.sh termux/sonare-host release/
@@ -85,8 +119,16 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
         run: |
-          gh release create "${{ steps.v.outputs.tag }}" release/* \
+          # The app first: it's the only file a person downloads; the rest are for the phones.
+          {
+            echo "**Set up a phone:** download [sonare-host.apk](https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/sonare-host.apk) on it, install it and follow its setup screen ([README](https://github.com/$GITHUB_REPOSITORY#run-piped-on-a-new-phone))."
+            echo
+            echo "Phone host $VERSION. The other files are what the app and \`sonare-host update\` download. Parts: $(jq -r '.parts | to_entries | map("\(.key) \(.value.source)") | join(", ")' release/manifest.json)."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" release/* \
             --target "$GITHUB_SHA" \
-            --title "sonare-piped-host ${{ steps.v.outputs.tag }}" \
-            --notes "Phone host ${{ steps.v.outputs.version }}. Parts: $(jq -r '.parts | to_entries | map("\(.key) \(.value.source)") | join(", ")' release/manifest.json)."
+            --title "sonare-piped-host $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"

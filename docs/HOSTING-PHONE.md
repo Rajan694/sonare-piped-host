@@ -17,8 +17,8 @@ Piped (`PIPED_API_URL`).
 
 ## Set up with the Sonare Host app (easiest)
 
-Install `sonare-host.apk` from the [latest release](https://github.com/Rajan694/sonare-piped-host/releases/latest)
-and open it. It walks through each step and ticks it off:
+Install [`sonare-host.apk`](https://github.com/Rajan694/sonare-piped-host/releases/latest/download/sonare-host.apk)
+(the newest release's; CI builds it, signed with the Sonare upload key) and open it. It walks through each step and ticks it off:
 
 1. **Termux, Termux:Boot and Termux:API.** The app downloads the pinned GitHub builds, checks
    their SHA-256 and opens Android's installer for each. Allow Sonare Host to install apps when

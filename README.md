@@ -26,9 +26,10 @@ They are the same pinned images as the PC setup, unpacked and run under [proot](
 
 ### 1. Install the app
 
-On the new phone, open the [latest release](https://github.com/Rajan694/sonare-piped-host/releases/latest) and
-download **sonare-host.apk**. Install it. Allow your browser to install apps if Android asks, and tap
-**Install anyway** if Play Protect warns.
+On the new phone, download
+**[sonare-host.apk](https://github.com/Rajan694/sonare-piped-host/releases/latest/download/sonare-host.apk)**
+(always the newest; it is also the first link in each [release](https://github.com/Rajan694/sonare-piped-host/releases/latest)'s
+notes). Install it. Allow your browser to install apps if Android asks, and tap **Install anyway** if Play Protect warns.
 
 ### 2. Follow the app's setup screen, top to bottom
 

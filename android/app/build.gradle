@@ -8,6 +8,11 @@ plugins {
 // an install signed with the upload key.
 def hasUploadKey = project.hasProperty("SONARE_UPLOAD_STORE_FILE")
 
+def hostVersion = (project.findProperty("hostVersion") ?: "0.2.1").toString()
+def hostVersionParts = hostVersion.tokenize(".").collect { it.toInteger() }
+if (hostVersionParts.size() != 3) throw new GradleException("hostVersion must be X.Y.Z, got " + hostVersion)
+def hostVersionCode = hostVersionParts[0] * 1000000 + hostVersionParts[1] * 1000 + hostVersionParts[2]
+
 android {
     namespace = "vip.sonare.host"
     compileSdk = 36
@@ -17,9 +22,10 @@ android {
         minSdk = 24
         // Not 28 like Termux: this app runs no programs itself, Termux does.
         targetSdk = 34
-        // major*1000000 + minor*1000 + patch, like the Sonare app.
-        versionCode = 2000
-        versionName = "0.2.0"
+        // major*1000000 + minor*1000 + patch, like the Sonare app. The release workflow passes
+        // -PhostVersion=X.Y.Z from the tag; local builds get the default.
+        versionCode = hostVersionCode
+        versionName = hostVersion
     }
 
     signingConfigs {
