@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
             root.addView(t);
             return;
         }
+        if (Termux.OLD_ANDROID && KitServer.bundled(this)) KitServer.start(this);
         buildDashboardBar();
         ScrollView scroll = new ScrollView(this);
         setupList = new LinearLayout(this);
@@ -117,8 +118,10 @@ public class MainActivity extends Activity {
     }
 
     private boolean ready() {
-        return has(Termux.TERMUX) && has(Termux.BOOT) && has(Termux.API) && permitted()
-            && hostdVersion != null && token() != null;
+        for (Termux.App app : Termux.apps()) {
+            if (!has(app.pkg)) return false;
+        }
+        return permitted() && hostdVersion != null && token() != null;
     }
 
     /** Re-reads everything and redraws. Asks Termux about sonare-hostd when it can. */
@@ -160,7 +163,7 @@ public class MainActivity extends Activity {
     private static String describe(Termux.Result r) {
         String s = r.toString();
         if (s.contains("allow-external-apps")) {
-            return "Termux doesn't accept commands from apps yet: run the setup command in Termux (step 5).";
+            return "Termux doesn't accept commands from apps yet: run the setup command in Termux (the 'Install sonare-host in Termux' step).";
         }
         if (s.contains("No such file") || (r.exitCode != null && r.exitCode == 127)) {
             return "sonare-host isn't installed in Termux yet.";
@@ -188,6 +191,11 @@ public class MainActivity extends Activity {
         title.setPadding(0, dp(16), 0, dp(4));
         setupList.addView(title);
         setupList.addView(text("Hosts Sonare's Piped backend on this phone. Finish these steps once.", 14, false));
+        if (Termux.OLD_ANDROID) {
+            setupList.addView(text(KitServer.bundled(this)
+                ? "\nAndroid " + Build.VERSION.RELEASE + ": this is the Android 6 test build. It installs an older Termux and has no Termux:API (battery comes from the kernel instead). Keep this app open in the background during step 4."
+                : "\nAndroid " + Build.VERSION.RELEASE + " needs the Android 6 build of Sonare Host; this one can't set it up.", 13, false));
+        }
 
         // Name
         LinearLayout nameCard = card("This phone's name", "It becomes its address: sonare-host-<name>. Set it before step 5.");
@@ -204,9 +212,9 @@ public class MainActivity extends Activity {
         String termuxSigner = has(Termux.TERMUX) ? Termux.signer(this, Termux.TERMUX) : null;
         boolean otherTermux = termuxSigner != null && !Termux.GITHUB_SIGNER.equals(termuxSigner);
         int step = 1;
-        for (Termux.App app : Termux.APPS) {
+        for (Termux.App app : Termux.apps()) {
             boolean done = has(app.pkg);
-            LinearLayout c = card(step++ + ". Install " + app.label, done ? "✓ Installed" : installing != null && installing.equals(app.label) ? installMsg : "From its GitHub release, checked against a pinned checksum.");
+            LinearLayout c = card(step++ + ". Install " + app.label, done ? "✓ Installed" : installing != null && installing.equals(app.label) ? installMsg : app.asset != null ? "Bundled with this app, checked against a pinned checksum." : "From its GitHub release, checked against a pinned checksum.");
             if (!done) {
                 if (otherTermux && !app.pkg.equals(Termux.TERMUX)) {
                     c.addView(text("Your Termux isn't the GitHub build. Install " + app.label + " from the same place you got Termux (F-Droid), or they won't work together.", 13, false));

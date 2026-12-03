@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -149,7 +150,7 @@ func getprop(name string) string {
 func battery(ctx context.Context) *Battery {
 	path, err := lookPath("termux-battery-status")
 	if err != nil {
-		return nil
+		return sysfsBattery()
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -173,6 +174,30 @@ func battery(ctx context.Context) *Battery {
 		Charging:    r.Status == "CHARGING" || r.Status == "FULL" || (r.Plugged != "" && r.Plugged != "UNPLUGGED"),
 		Health:      r.Health,
 	}
+}
+
+// sysfsBattery reads the kernel's battery files, for phones without Termux:API (it needs
+// Android 7, so Android 6 hosts go without it). Newer Androids hide these from apps; then nil.
+func sysfsBattery() *Battery {
+	dir := "/sys/class/power_supply/battery"
+	read := func(name string) string {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	level, err := strconv.Atoi(read("capacity"))
+	if err != nil {
+		return nil
+	}
+	b := &Battery{Level: level, Health: strings.ToUpper(read("health"))}
+	status := strings.ToUpper(read("status"))
+	b.Charging = status == "CHARGING" || status == "FULL"
+	if t, err := strconv.ParseFloat(read("temp"), 64); err == nil {
+		b.Temperature = t / 10 // tenths of a degree
+	}
+	return b
 }
 
 // lookPath searches PATH with os.Stat only. os/exec.LookPath uses faccessat2, which Android's

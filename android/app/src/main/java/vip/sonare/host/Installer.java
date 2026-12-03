@@ -27,7 +27,8 @@ final class Installer {
     static void install(Context ctx, Termux.App app, Progress progress) throws Exception {
         File apk = new File(ctx.getCacheDir(), app.pkg + ".apk");
         if (!apk.exists() || !app.sha256.equals(sha256(apk))) {
-            download(app, apk, progress);
+            if (app.asset != null) copyAsset(ctx, app, apk, progress);
+            else download(app, apk, progress);
         }
         progress.update("Opening the installer for " + app.label + "…");
         PackageInstaller pi = ctx.getPackageManager().getPackageInstaller();
@@ -58,7 +59,7 @@ final class Installer {
         c.setInstanceFollowRedirects(true);
         int code = c.getResponseCode();
         if (code != 200) throw new Exception(app.label + ": download answered HTTP " + code);
-        long total = c.getContentLengthLong();
+        long total = c.getContentLength(); // getContentLengthLong needs Android 7
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         long done = 0, lastShown = 0;
         try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(tmp)) {
@@ -81,6 +82,24 @@ final class Installer {
         if (!got.equals(app.sha256)) {
             tmp.delete();
             throw new Exception(app.label + ": checksum mismatch, not installing it");
+        }
+        if (!tmp.renameTo(dest)) throw new Exception("couldn't save " + dest);
+    }
+
+    /** Android 6 builds carry their Termux apps as assets (see Termux.ANDROID6). */
+    private static void copyAsset(Context ctx, Termux.App app, File dest, Progress progress) throws Exception {
+        progress.update("Unpacking " + app.label + "…");
+        File tmp = new File(dest.getPath() + ".part");
+        try (InputStream in = ctx.getAssets().open(app.asset); OutputStream out = new FileOutputStream(tmp)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (java.io.FileNotFoundException e) {
+            throw new Exception("This build doesn't include " + app.label + "; use the Android 6 build of Sonare Host");
+        }
+        if (!app.sha256.equals(sha256(tmp))) {
+            tmp.delete();
+            throw new Exception(app.label + ": bundled copy doesn't match its checksum");
         }
         if (!tmp.renameTo(dest)) throw new Exception("couldn't save " + dest);
     }

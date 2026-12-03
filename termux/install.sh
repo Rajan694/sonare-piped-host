@@ -23,8 +23,23 @@ case "$(uname -m)" in
     *) die "this phone is $(uname -m); sonare-host needs a 64-bit ARM phone" ;;
 esac
 
-say "Packages: proot, termux-api, curl"
-pkg install -y proot termux-api curl >/dev/null
+# Termux:API needs Android 7, so Android 6 goes without it (sonare-hostd reads the battery from
+# sysfs then). Without the app, termux-api's commands just hang.
+PACKAGES="proot termux-api curl"
+SDK="$(getprop ro.build.version.sdk 2>/dev/null || true)"
+case "$SDK" in ''|*[!0-9]*) SDK=99 ;; esac
+if [ "$SDK" -lt 24 ]; then
+    PACKAGES="proot curl"
+    # The Android 5/6 Termux ships the frozen game/science repos too; their signing key has
+    # expired, which fails `apt update` and with it every install. Only the main repo is needed.
+    for l in game science; do
+        f="$PREFIX/etc/apt/sources.list.d/$l.list"
+        if [ -f "$f" ]; then mv -f "$f" "$f.disabled"; fi
+    done
+fi
+say "Packages: $PACKAGES"
+# shellcheck disable=SC2086
+pkg install -y $PACKAGES >/dev/null
 
 fetch() { # fetch NAME DEST: download a release file and check it against SHA256SUMS
     curl -fsSL --retry 3 -o "$2.tmp" "$BASE/$1"

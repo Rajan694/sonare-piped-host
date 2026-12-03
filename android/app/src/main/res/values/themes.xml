@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Theme.DeviceDefault.DayNight only exists from Android 10 (values-v29); older phones get the dark one. -->
+    <style name="AppTheme" parent="android:Theme.DeviceDefault" />
+</resources>

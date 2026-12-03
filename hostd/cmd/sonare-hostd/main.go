@@ -24,6 +24,28 @@ import (
 	"github.com/Rajan694/sonare-piped-host/hostd/internal/dns"
 )
 
+// useTermuxRoots points Go's TLS at Termux's CA bundle when it has one. Android's own store is
+// frozen at the phone's last system update: Android 6 has no Let's Encrypt root (ISRG Root X1
+// came in 7.1.1), so the backend and our own Funnel address would fail verification there.
+// Go reads SSL_CERT_FILE the first time it needs the system roots, which is after this.
+func useTermuxRoots() {
+	if os.Getenv("SSL_CERT_FILE") != "" {
+		return
+	}
+	prefix := os.Getenv("PREFIX")
+	if prefix == "" {
+		prefix = "/data/data/com.termux/files/usr"
+	}
+	if f := prefix + "/etc/tls/cert.pem"; fileExists(f) {
+		os.Setenv("SSL_CERT_FILE", f)
+	}
+}
+
+func fileExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir()
+}
+
 // Version is set at build time: -ldflags "-X main.Version=0.1.0".
 var Version = "0.1.0-dev"
 
@@ -51,6 +73,7 @@ func main() {
 		fmt.Print(usage)
 		os.Exit(2)
 	}
+	useTermuxRoots()
 	paths := config.NewPaths(config.DefaultRoot())
 	dns.Install()
 	var err error

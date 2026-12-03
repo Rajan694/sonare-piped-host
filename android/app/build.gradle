@@ -19,7 +19,8 @@ android {
 
     defaultConfig {
         applicationId = "vip.sonare.host"
-        minSdk = 24
+        // 23 so the Android 6 build installs; the normal build then tells Android 6 phones to get it.
+        minSdk = 23
         // Not 28 like Termux: this app runs no programs itself, Termux does.
         targetSdk = 34
         // major*1000000 + minor*1000 + patch, like the Sonare app. The release workflow passes
@@ -44,6 +45,12 @@ android {
             minifyEnabled = false
             signingConfig = hasUploadKey ? signingConfigs.upload : signingConfigs.debug
         }
+    }
+
+    // Android 6 build: -Pandroid6Kit=<dir> adds that dir's android6/ (Termux apt-android-5,
+    // Termux:Boot and the sonare-host kit) as assets. See docs/ANDROID6.md.
+    if (project.hasProperty("android6Kit")) {
+        sourceSets.main.assets.srcDirs += file(project.property("android6Kit"))
     }
 
     compileOptions {

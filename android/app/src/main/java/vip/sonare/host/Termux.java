@@ -23,21 +23,34 @@ final class Termux {
     static final String PREFIX = "/data/data/com.termux/files/usr";
     static final String HOME = "/data/data/com.termux/files/home";
 
-    /** One app we can install for the user: pinned GitHub build and its checksum. */
+    /** One app we can install for the user: pinned GitHub build (or a bundled asset) and its checksum. */
     static final class App {
-        final String pkg, label, url, sha256;
+        final String pkg, label, url, sha256, asset;
 
         App(String pkg, String label, String url, String sha256) {
+            this(pkg, label, url, sha256, null);
+        }
+
+        App(String pkg, String label, String url, String sha256, String asset) {
             this.pkg = pkg;
             this.label = label;
             this.url = url;
             this.sha256 = sha256;
+            this.asset = asset;
         }
+    }
+
+    /** Android 6 (and 5) can't run the current Termux, which needs Android 7. */
+    static final boolean OLD_ANDROID = Build.VERSION.SDK_INT < 24;
+
+    /** The apps this phone gets: {@link #MODERN} on Android 7+, {@link #ANDROID6} below. */
+    static App[] apps() {
+        return OLD_ANDROID ? ANDROID6 : MODERN;
     }
 
     // All three from the termux/* GitHub releases. They must share a signing key (the add-ons only
     // talk to a Termux signed like them), so F-Droid and GitHub builds can't be mixed.
-    static final App[] APPS = {
+    static final App[] MODERN = {
         new App(TERMUX, "Termux",
             "https://github.com/termux/termux-app/releases/download/v0.118.3/termux-app_v0.118.3%2Bgithub-debug_arm64-v8a.apk",
             "72fdb596045116bf5ba1b5bdf5b26fddb9acc0bd074ad9f2da9eb0ae85e83a4e"),
@@ -47,6 +60,17 @@ final class Termux {
         new App(API, "Termux:API",
             "https://github.com/termux/termux-api/releases/download/v0.53.0/termux-api-app_v0.53.0%2Bgithub.debug.apk",
             "ecf916ff80ae751e65c092f51c055cce4de417ebeea8e449cd0f294afdbde39a"),
+    };
+
+    // Android 6: Termux's apt-android-5 variant (packages from the frozen termux-main-21 repo) and
+    // Termux:Boot, both bundled as assets by an Android 6 build (-Pandroid6Kit=dir, see
+    // docs/ANDROID6.md). They're signed with the same GitHub debug key as MODERN. Every Termux:API
+    // release needs Android 7, so there's none; sonare-hostd reads the battery from sysfs instead.
+    static final App[] ANDROID6 = {
+        new App(TERMUX, "Termux (Android 5/6 build)", null,
+            "aded4856355dc94686ceac3e8b67c97088950c88406897cf0631249d72eecb26", "android6/termux.apk"),
+        new App(BOOT, "Termux:Boot", null,
+            "97e6d336f05b59f7cb25e8efa7173e0a6e665f3022b75c6d55a69b6399ecacc8", "android6/termux-boot.apk"),
     };
 
     /** SHA-256 of the signing certificate of the GitHub builds above. */
@@ -167,6 +191,12 @@ final class Termux {
     /** The command a user pastes into Termux once. */
     static String installCommand(String phoneName) {
         String name = phoneName.replaceAll("['\"\\\\$`]", "").trim();
+        if (OLD_ANDROID) {
+            // install.sh, sonare-host and sonare-hostd come from this app (KitServer), not GitHub.
+            String base = KitServer.BASE;
+            return "curl -fsSL " + base + "/install.sh | SONARE_HOST_BASE=" + base
+                + " SONARE_NONINTERACTIVE=1 SONARE_HOST_NAME='" + name + "' bash";
+        }
         return "curl -fsSL https://github.com/Rajan694/sonare-piped-host/releases/latest/download/install.sh"
             + " | SONARE_NONINTERACTIVE=1 SONARE_HOST_NAME='" + name + "' bash";
     }
